@@ -716,40 +716,16 @@ a {
   margin: 0 auto;
 }
 
-.retrospective-shell {
-  align-content: start;
-}
-
 .retrospective-card {
   display: grid;
   gap: 1rem;
   padding: 1rem;
 }
 
-.retrospective-header-template {
-  width: min(18rem, 100%);
-}
-
-.retrospective-active-controls {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
-  align-items: end;
-  gap: 0.75rem;
-}
-
-.retrospective-active-controls button {
-  justify-self: start;
-}
-
-.retrospective-round-tabs,
 .retrospective-form-grid,
 .retrospective-note-grid {
   display: grid;
   gap: 0.75rem;
-}
-
-.retrospective-round-tabs {
-  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
 }
 
 .archive-mode-toggle {
@@ -771,12 +747,6 @@ a {
 .retrospective-composer {
   display: grid;
   gap: 0.75rem;
-}
-
-.retrospective-period-note-panel {
-  display: grid;
-  gap: 0.75rem;
-  align-content: start;
 }
 
 .retrospective-template-editor {
@@ -884,12 +854,6 @@ a {
   overflow-wrap: anywhere;
 }
 
-.commitment-tracker-row {
-  align-items: flex-start;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-
 .commitment-assignee-groups,
 .commitment-assignee-group {
   display: grid;
@@ -923,44 +887,10 @@ a {
   max-width: 100%;
 }
 
-.commitment-check-grid {
-  display: grid;
-  gap: 0.22rem;
-  width: fit-content;
-}
-
-.commitment-current-grid-button {
-  display: grid;
-  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.55rem;
-  min-width: 0;
-  width: min(18rem, 100%);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-}
-
 .commitment-period-summary {
   min-width: 0;
   color: rgb(47 33 22 / 0.68);
   font-size: 0.82rem;
-}
-
-.commitment-check-cell {
-  width: 0.88rem;
-  aspect-ratio: 1;
-  border: 1px solid rgb(41 77 67 / 0.28);
-  border-radius: 0.22rem;
-  background: rgb(255 255 255 / 0.82);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.72);
-}
-
-.commitment-check-cell-filled {
-  background: rgb(41 77 67 / 0.88);
-  border-color: rgb(41 77 67 / 0.88);
 }
 
 .commitment-heatmap {
@@ -1386,9 +1316,7 @@ a {
     min-width: 0;
   }
 
-  .retrospective-header-template {
-    width: 100%;
-  }
+
 
   .sheet-actions button,
   .sheet-actions a {
@@ -2449,23 +2377,16 @@ a {
 
 /* Keep commitment summaries readable alongside their progress controls. */
 .commitment-grid-wrap { width: 100%; grid-template-columns: minmax(0, 1fr) auto; justify-content: stretch; }
-.commitment-current-grid-button { width: 100%; grid-template-columns: minmax(0, 1fr) auto; gap: .65rem; }
-.commitment-check-grid { grid-column: 1; }
 .commitment-period-summary { grid-column: 1; line-height: 1.55; }
-.commitment-current-grid-button > svg { grid-column: 2; grid-row: 1 / 3; }
 .commitment-heatmap { width: 100%; justify-self: stretch; grid-row: 2; }
 .commitment-stepper { grid-column: 2; grid-row: 1; }
 .commitment-checklist-track { grid-column: 1 / -1; min-width: 0; }
 .commitment-checklist-item { grid-template-columns: auto minmax(0, 1fr) auto; }
-.commitment-tracker-row > span > strong { line-height: 1.4; }
 @media (max-width: 640px) {
   .retrospective-row { flex-wrap: wrap; padding: .8rem; gap: .75rem; }
   .retrospective-row > span { flex: 1 1 12rem; }
-  .commitment-tracker-row { grid-template-columns: minmax(0, 1fr); }
-  .commitment-tracker-row > .retrospective-row-actions { justify-content: flex-start; }
   .commitment-assignee-heading { flex-wrap: wrap; gap: .25rem; }
   .retrospective-rating-row { justify-content: flex-start; }
-  .commitment-stepper button, .commitment-tracker-row .retrospective-row-actions button { min-width: 44px; min-height: 44px; }
   .commitment-heatmap { gap: .4rem; }
   .commitment-heatmap-cell { min-height: 32px; }
 }
@@ -2497,4 +2418,135 @@ a {
   .commitment-grid-wrap { grid-template-columns: minmax(0, 1fr); }
   .commitment-stepper { grid-column: 1; grid-row: 2; }
   .commitment-heatmap { grid-row: 3; }
+}
+
+/* Retrospective home and guided rounds */
+.retrospective-shell {
+  width: min(100%, 42rem);
+  min-width: 0;
+  min-height: calc(100dvh - 6rem);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  overflow-wrap: anywhere;
+}
+.retrospective-shell h1, .retro-sheet h2, .retro-prompts h2 {
+  font: 500 1.9rem/1.15 var(--font-display);
+  letter-spacing: -.025em;
+  margin: .35rem 0;
+}
+.retro-sheet h2, .retro-prompts h2 { font-size: 1.45rem; }
+.retro-line, .retro-bar, .retro-meta, .retro-tabs, .retro-audience {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+}
+.retro-line, .retro-bar { justify-content: space-between; }
+.retro-meta { flex-wrap: wrap; gap: .25rem .75rem; }
+.retro-meta, .retro-muted, .retro-audience {
+  font-size: .875rem;
+  line-height: 1.5;
+  color: #66594e;
+}
+.retro-meta select { max-width: 100%; min-height: 44px; color: var(--accent-green); font-weight: 600; }
+.retro-tabs { border-bottom: 1px solid var(--border-soft); gap: 1.5rem; }
+.retro-tabs button { border-bottom: 3px solid transparent; font-size: .95rem; }
+.retro-tabs [aria-pressed=true] { border-color: var(--accent-green); color: var(--accent-green); font-weight: 600; }
+:is(.retrospective-shell,.retro-sheet) button:not([role="checkbox"]) { min-height: 44px; min-width: 44px; }
+:is(.retrospective-shell,.retro-sheet) button:not(:disabled) { cursor: pointer; }
+.retro-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  background: white;
+  border-top: 1px solid var(--border-soft);
+  margin-top: auto;
+  padding: .75rem 0 max(.75rem, env(safe-area-inset-bottom));
+  gap: .4rem;
+}
+.retro-bar .retro-next { flex: 0 1 auto; min-width: 0; margin-left: auto; }
+.retro-next span { overflow: hidden; text-overflow: ellipsis; }
+.retro-prompts, .retro-details { display: grid; gap: 1rem; }
+.retro-prompts .retro-muted { margin: .35rem 0 .8rem; }
+.retro-tracker .retrospective-list, .retro-tracker .commitment-assignee-group { gap: 0; }
+.retro-tracker .commitment-assignee-heading strong { font-size: 1rem; color: var(--accent-green); }
+.retro-item { border-bottom: 1px solid var(--border-soft); }
+.retro-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .25rem .5rem;
+  text-align: left;
+  padding: .95rem 0;
+  flex: 1;
+  font-size: .95rem;
+}
+.retro-summary svg { grid-column: 2; grid-row: 1 / 3; align-self: center; color: #756656; }
+.retro-summary[aria-expanded=true] svg { transform: rotate(180deg); }
+.retro-slots { display: inline-flex; gap: 3px; margin-right: .5rem; }
+.retro-slots i, .retro-empty-check {
+  height: .75rem;
+  width: .75rem;
+  border: 1px solid #829e94;
+  border-radius: 3px;
+}
+.retro-empty-check { width: 1rem; height: 1rem; border-radius: 50%; }
+.retro-details { padding-bottom: 1rem; }
+.retro-details .commitment-heatmap-cell { aspect-ratio: auto; }
+.retro-details .commitment-grid-wrap { grid-template-columns: minmax(0,1fr) auto; }
+.retro-details .commitment-stepper { grid-row: 1; grid-column: 2; }
+.retro-details .commitment-heatmap { grid-row: 2; }
+.retro-progress { display: flex; gap: .25rem; margin: .25rem 0; }
+.retro-progress span { flex: 1; height: 4px; background: #e5e0db; border-radius: 4px; }
+.retro-progress [data-filled=true], .retro-slots [data-filled=true] { background: var(--accent-green); }
+.retro-prompt { margin-top: .75rem; }
+.retro-ratings .retrospective-row, .retro-lookback .retrospective-row {
+  border: 0;
+  border-bottom: 1px solid var(--border-soft);
+  border-radius: 0;
+  padding: .85rem 0;
+}
+.retro-ratings .retrospective-row { display: grid; grid-template-columns: minmax(0,1fr); gap: .75rem; }
+.retro-ratings .retrospective-row strong { color: var(--bg-ink); }
+.retro-ratings .retrospective-rating-row {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr 1fr 1.2fr 1fr;
+  gap: .25rem;
+}
+.retro-ratings .retrospective-rating-row button { padding: 0; font-size: .84rem; border-radius: .8rem; }
+.retro-overlay { position: fixed; inset: 0; z-index: 40; background: rgb(32 23 15 / .38); }
+.retro-sheet {
+  position: fixed;
+  z-index: 41;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(100%, 42rem);
+  max-height: 90dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  background: white;
+  padding: 1.25rem 1.25rem max(1.25rem, env(safe-area-inset-bottom));
+  border-radius: 1.5rem 1.5rem 0 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .85rem;
+}
+.retro-sheet :is(input, textarea), .retrospective-shell :is(input, textarea) { font-size: 1rem; min-width: 0; }
+.retro-audience { color: var(--accent-green); }
+.retro-agenda { padding: .65rem .8rem; border-radius: .8rem; text-align: left; }
+.retro-agenda small { display: block; color: var(--accent-red); }
+.retro-agenda[aria-current=step] { background: #e8f2ee; font-weight: 600; }
+@media (max-width: 360px) {
+  .retro-ratings .retrospective-rating-row button { font-size: .77rem; }
+  .retro-bar button { padding-inline: .55rem; }
+}
+.retro-lookback .retrospective-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .5rem; }
+.retro-lookback .retrospective-row span { font-size: .82rem; }
+.retro-sheet .retrospective-composer textarea { min-height: 7rem; max-height: 30dvh; }
+.retrospective-shell .retrospective-note-row > span > span { white-space: pre-wrap; }
+.retrospective-shell :focus-visible { scroll-margin-bottom: 5rem; }
+@media (max-width: 360px) {
+  .retro-bar .retro-next-title { display: none; }
 }

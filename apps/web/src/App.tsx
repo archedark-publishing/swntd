@@ -40,15 +40,15 @@ import {
   Download,
   ExternalLink,
   FileImage,
-  Heart,
+  ChevronDown,
+  Ellipsis,
+  LockKeyhole,
   Menu,
   Paperclip,
   Pencil,
   Plus,
   RefreshCw,
   SendHorizontal,
-  SquareChevronDown,
-  SquareChevronUp,
   Tag,
   Trash2,
   UserRound,
@@ -72,6 +72,8 @@ import {
   FormTextarea,
   ToggleField
 } from "@/components/app-forms";
+import { needsReveal, noteAudience, sessionCommitments } from "./retro-session";
+import { Dialog } from "radix-ui";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -6170,14 +6172,45 @@ function formatRetrospectiveRoundKind(kind: RetrospectiveRound["kind"]) {
   }
 }
 
+function RetroSheet(props: { title: string; children: ReactNode; onClose: () => void }) {
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open) props.onClose();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="retro-overlay" />
+        <Dialog.Content className="retro-sheet" aria-describedby={undefined}>
+          <header className="retro-line">
+            <Dialog.Title>{props.title}</Dialog.Title>
+            <Dialog.Close asChild>
+              <Button variant="ghost" size="icon" aria-label="Close">
+                <X />
+              </Button>
+            </Dialog.Close>
+          </header>
+          {props.children}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function retroDates(period: CommitmentPeriod) {
+  const date = (value: string) => new Date(value + "T00:00:00Z");
+  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" }).formatRange(
+    date(period.periodStartOn),
+    date(period.closureOn)
+  );
+}
+
 function RetrospectiveView(props: {
   actor: Actor | null;
   onAddCheckin: (commitmentId: string, checkinOn: string) => Promise<unknown>;
   onArchiveCommitment: (commitment: Commitment) => Promise<unknown>;
-  onCreateCommitment: (
-    retrospectiveId: string,
-    draft: CommitmentDraft
-  ) => Promise<unknown>;
+  onCreateCommitment: (retrospectiveId: string, draft: CommitmentDraft) => Promise<unknown>;
   onUpdateCommitmentChecklist: (
     commitment: Commitment,
     checklistItems: Array<{ body: string; isCompleted?: boolean }>
@@ -6192,19 +6225,11 @@ function RetrospectiveView(props: {
   }) => Promise<unknown>;
   onDeleteCheckin: (checkinId: string) => Promise<unknown>;
   onDeleteNote: (noteId: string) => Promise<unknown>;
-  onCreateRetrospective: (input: {
-    templateId?: string;
-  }) => Promise<unknown>;
+  onCreateRetrospective: (input: { templateId?: string }) => Promise<unknown>;
   onEnterRound: (retrospectiveId: string, roundId: string) => Promise<unknown>;
   onFinalize: (retrospectiveId: string) => Promise<unknown>;
-  onUpdateRetrospectiveClosure: (
-    retrospectiveId: string,
-    closureOn: string
-  ) => Promise<unknown>;
-  onUpdateRetrospectiveTemplate: (
-    retrospectiveId: string,
-    templateId: string
-  ) => Promise<unknown>;
+  onUpdateRetrospectiveClosure: (retrospectiveId: string, closureOn: string) => Promise<unknown>;
+  onUpdateRetrospectiveTemplate: (retrospectiveId: string, templateId: string) => Promise<unknown>;
   onRefresh: () => Promise<void>;
   onReviewCommitment: (
     commitmentId: string,
@@ -6212,14 +6237,13 @@ function RetrospectiveView(props: {
     roundId: string,
     rating: "met" | "mostly_met" | "partly_met" | "missed" | "skipped"
   ) => Promise<unknown>;
-  onUpdateCommitment: (
-    commitment: Commitment,
-    draft: CommitmentDraft
-  ) => Promise<unknown>;
+  onUpdateCommitment: (commitment: Commitment, draft: CommitmentDraft) => Promise<unknown>;
   state: RetrospectiveState;
   users: UserRef[];
 }) {
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
+  const [showNotes, setShowNotes] = useState(false);
+  const [starting, setStarting] = useState(false);
   const home = props.state.home;
   const detail = props.state.detail;
   const activePeriod = home?.activePeriod ?? detail?.period ?? null;
@@ -6260,10 +6284,7 @@ function RetrospectiveView(props: {
     return (
       <section className="panel-stack">
         <StatusMessageCard
-          description={
-            props.state.errorMessage ??
-            "The retrospective data did not load."
-          }
+          description={props.state.errorMessage ?? "The retrospective data did not load."}
           title="Retrospective is unavailable."
         />
         <Button onClick={() => void props.onRefresh()} type="button" variant="outline">
@@ -6274,77 +6295,28 @@ function RetrospectiveView(props: {
     );
   }
 
-  const handleCreateRetrospective = () => {
-    if (!home.activePeriod) {
-      return;
-    }
+  const tracker = (
+    <CommitmentTracker
+      commitments={(detail?.commitments ?? home.commitments).filter(
+        (commitment) => commitment.status === "active"
+      )}
+      onAddCheckin={props.onAddCheckin}
+      onArchiveCommitment={props.onArchiveCommitment}
+      onDeleteCheckin={props.onDeleteCheckin}
+      onUpdateCommitment={props.onUpdateCommitment}
+      onUpdateChecklist={props.onUpdateCommitmentChecklist}
+      actor={props.actor}
+      period={activePeriod}
+      users={props.users}
+    />
+  );
 
-    const daysUntilClosure = home.daysUntilClosure ?? 0;
-
-    if (
-      daysUntilClosure > 0 &&
-      !window.confirm(
-        `This commitment period has ${daysUntilClosure} day${
-          daysUntilClosure === 1 ? "" : "s"
-        } left. Creating a retrospective now will end it early and start a new retrospective.`
-      )
-    ) {
-      return;
-    }
-
-    void props.onCreateRetrospective({
-      ...(defaultTemplateId ? { templateId: defaultTemplateId } : {})
-    });
-  };
-  const showCreateControls = !detail;
-
-  return (
-    <section className="retrospective-shell panel-stack">
-      <SectionHeading
-        actions={
-          showCreateControls ? (
-            <div className="header-action-row">
-              {props.state.templates.length > 1 ? (
-                <div className="retrospective-header-template">
-                  <FormSelect
-                    label="Template"
-                    onValueChange={setSelectedTemplateId}
-                    options={props.state.templates.map((template) => ({
-                      label: template.name,
-                      value: template.id
-                    }))}
-                    value={defaultTemplateId}
-                  />
-                </div>
-              ) : null}
-              <Button
-                disabled={!home.activePeriod || !defaultTemplateId}
-                onClick={handleCreateRetrospective}
-                type="button"
-              >
-                <Plus className="size-4" />
-                Create Retro
-              </Button>
-            </div>
-          ) : null
-        }
-        description={
-          activePeriod
-            ? `${formatIsoDate(activePeriod.periodStartOn)} to ${formatIsoDate(activePeriod.closureOn)}`
-            : "No commitment period has been opened yet."
-        }
-        eyebrow="Retrospective"
-        title={
-          detail
-            ? detail.title
-            : home.daysUntilClosure === 0
-              ? "Ready for review"
-              : `${home.daysUntilClosure ?? 0} days until closure`
-        }
-      />
-
-      {detail ? (
+  if (detail) {
+    return (
+      <section className="retrospective-shell">
         <ActiveRetrospectivePanel
+          key={detail.id}
+          tracker={tracker}
           detail={detail}
           onCreateCommitment={props.onCreateCommitment}
           onCreateNote={props.onCreateNote}
@@ -6360,58 +6332,110 @@ function RetrospectiveView(props: {
           templates={props.state.templates}
           users={props.users}
         />
-      ) : null}
+      </section>
+    );
+  }
 
-        <CommitmentTracker
-          commitments={(detail?.commitments ?? home.commitments).filter(
-            (commitment) => commitment.status === "active"
+  const days = home.daysUntilClosure ?? 0;
+  const notes = home.notes.filter((note) =>
+    periodNoteRounds.some((round) => round.id === note.templateRoundId)
+  );
+  const start = async () => {
+    if (days > 0 && !window.confirm("Starting now will end this period early. Start retro?"))
+      return;
+    setStarting(true);
+    try {
+      if ((await props.onCreateRetrospective({ templateId: defaultTemplateId })) !== null) {
+        setShowNotes(false);
+        window.scrollTo(0, 0);
+      }
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  return (
+    <section className="retrospective-shell">
+      <header>
+        <p className="eyebrow">Retrospective</p>
+        <h1>
+          {!activePeriod
+            ? "No open period"
+            : !days
+              ? "Ready for review"
+              : `${days} day${days === 1 ? "" : "s"} left`}
+        </h1>
+        <div className="retro-meta">
+          {activePeriod && <span>{retroDates(activePeriod)}</span>}
+          {props.state.templates.length > 1 && (
+            <select
+              aria-label="Template"
+              value={defaultTemplateId}
+              onChange={(event) => setSelectedTemplateId(event.target.value)}
+            >
+              {props.state.templates.map((template) => (
+                <option key={template.id} value={template.id}>
+                  {template.name}
+                </option>
+              ))}
+            </select>
           )}
-          onAddCheckin={props.onAddCheckin}
-          onArchiveCommitment={props.onArchiveCommitment}
-          onDeleteCheckin={props.onDeleteCheckin}
-          onUpdateCommitment={props.onUpdateCommitment}
-          onUpdateChecklist={props.onUpdateCommitmentChecklist}
-          actor={props.actor}
-          period={activePeriod}
-          users={props.users}
-        />
-
-      {activePeriod && !detail ? (
-        <SurfaceCard className="retrospective-card">
-          <p className="eyebrow">Notes for next retro</p>
-          <div className="retrospective-note-grid">
-            {periodNoteRounds.length === 0 ? (
-              <EmptyStateCard message="This template has no period note rounds." />
-            ) : null}
-            {periodNoteRounds.map((round) => (
-              <div className="retrospective-period-note-panel" key={round.id}>
-                <RetrospectiveNoteList
-                  emptyMessage="No visible notes for this prompt yet."
-                  notes={home.notes.filter((note) => note.templateRoundId === round.id)}
-                  onDeleteNote={props.onDeleteNote}
-                />
-                <RetrospectiveNoteComposer
-                  commitmentPeriodId={activePeriod.id}
-                  entryPhase="commitment_period"
-                  onCreateNote={props.onCreateNote}
-                  round={round}
-                />
-              </div>
-            ))}
-          </div>
-        </SurfaceCard>
-      ) : null}
+        </div>
+      </header>
+      <div className="retro-tabs">
+        <button aria-pressed={!showNotes} onClick={() => setShowNotes(false)}>
+          Commitments
+        </button>
+        <button aria-pressed={showNotes} onClick={() => setShowNotes(true)}>
+          Notes ({notes.length})
+        </button>
+      </div>
+      {!showNotes ? (
+        tracker
+      ) : (
+        <div className="retro-prompts">
+          {!periodNoteRounds.length && <p>This template has no prompts open between retros.</p>}
+          {periodNoteRounds.map((round) => (
+            <section key={round.id}>
+              <h2>{round.title}</h2>
+              <p className="retro-muted">{noteAudience(round, false)}</p>
+              <RetrospectiveNoteList
+                emptyMessage="No notes yet."
+                notes={notes.filter((note) => note.templateRoundId === round.id)}
+                onDeleteNote={props.onDeleteNote}
+              />
+            </section>
+          ))}
+        </div>
+      )}
+      <footer className="retro-bar">
+        <Button
+          disabled={!activePeriod || !defaultTemplateId || starting}
+          variant={days ? "ghost" : "default"}
+          onClick={() => void start()}
+        >
+          {days ? "Start early…" : "Start retro"}
+        </Button>
+        {activePeriod && periodNoteRounds.length > 0 && (
+          <RetrospectiveNoteComposer
+            key={activePeriod.id}
+            commitmentPeriodId={activePeriod.id}
+            rounds={periodNoteRounds}
+            onCreateNote={props.onCreateNote}
+            onSaved={() => setShowNotes(true)}
+            secondary={!days}
+          />
+        )}
+      </footer>
     </section>
   );
 }
 
 function ActiveRetrospectivePanel(props: {
+  tracker: ReactNode;
   actor: Actor | null;
   detail: RetrospectiveDetail;
-  onCreateCommitment: (
-    retrospectiveId: string,
-    draft: CommitmentDraft
-  ) => Promise<unknown>;
+  onCreateCommitment: (retrospectiveId: string, draft: CommitmentDraft) => Promise<unknown>;
   onCreateNote: (input: {
     body: string;
     commitmentPeriodId: string;
@@ -6430,10 +6454,7 @@ function ActiveRetrospectivePanel(props: {
     roundId: string,
     rating: "met" | "mostly_met" | "partly_met" | "missed" | "skipped"
   ) => Promise<unknown>;
-  onUpdateCommitment: (
-    commitment: Commitment,
-    draft: CommitmentDraft
-  ) => Promise<unknown>;
+  onUpdateCommitment: (commitment: Commitment, draft: CommitmentDraft) => Promise<unknown>;
   onUpdateClosureOn: (retrospectiveId: string, closureOn: string) => Promise<unknown>;
   onUpdateTemplate: (retrospectiveId: string, templateId: string) => Promise<unknown>;
   templates: RetrospectiveTemplate[];
@@ -6446,7 +6467,36 @@ function ActiveRetrospectivePanel(props: {
     props.detail.rounds.find((round) => round.id === props.detail.currentRoundId) ??
     props.detail.rounds[0] ??
     null;
-  const lastRound = props.detail.rounds[props.detail.rounds.length - 1] ?? null;
+  const [sheet, setSheet] = useState<"agenda" | "settings" | "tracker" | "review" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const { rounds, commitments, id } = props.detail;
+  const index = rounds.findIndex((round) => round.id === currentRound?.id);
+  const next = rounds[index + 1];
+  const { previous, captured } = sessionCommitments(commitments, id);
+  const ratedCount = previous.filter((item) =>
+    item.reviews.some((review) => review.retrospectiveId === id)
+  ).length;
+  const enter = async (round: RetrospectiveRound) => {
+    if (busy) return;
+    if (round.id === currentRound?.id && !needsReveal(round)) {
+      setSheet(null);
+      return;
+    }
+    if (
+      needsReveal(round) &&
+      !window.confirm(`Opening “${round.title}” will reveal its notes to the household. Continue?`)
+    )
+      return;
+    setBusy(true);
+    try {
+      if ((await props.onEnterRound(id, round.id)) !== null) {
+        setSheet(null);
+        window.scrollTo(0, 0);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
   const nextCommitmentPeriodStartOn =
     props.detail.nextCommitmentPeriodStartOn ?? props.detail.period?.closureOn ?? "";
   const canEditClosureOn =
@@ -6493,72 +6543,44 @@ function ActiveRetrospectivePanel(props: {
   };
 
   return (
-    <SurfaceCard className="retrospective-card">
-      <SectionHeading
-        compact
-        description={
-          props.detail.period
-            ? `${formatIsoDate(props.detail.period.periodStartOn)} to ${formatIsoDate(props.detail.period.closureOn)}`
-            : ""
-        }
-        eyebrow={props.detail.status}
-        title={currentRound?.title ?? "Retrospective"}
-      />
-
-      <div className="retrospective-active-controls">
-        {props.templates.length > 1 ? (
-          <FormSelect
-            disabled={props.detail.status === "finalized"}
-            label="Template"
-            onValueChange={handleTemplateChange}
-            options={props.templates.map((template) => ({
-              label: template.name,
-              value: template.id
-            }))}
-            value={props.detail.templateId}
-          />
-        ) : null}
-        {nextCommitmentPeriodStartOn ? (
-          <FormField label="Ends on">
-            <FormInput
-              disabled={!canEditClosureOn}
-              min={nextCommitmentPeriodStartOn}
-              onChange={(event) => handleClosureOnChange(event.target.value)}
-              type="date"
-              value={closureOnDraft}
-            />
-          </FormField>
-        ) : null}
-        {lastRound && currentRound?.id === lastRound.id ? (
+    <>
+      <header>
+        <div className="retro-line">
+          <strong>{props.detail.title}</strong>
           <Button
-            className="bg-black text-white hover:bg-black/80"
-            disabled={props.detail.status === "finalized"}
-            onClick={() => void props.onFinalize(props.detail.id)}
-            size="sm"
-            type="button"
+            aria-label="Retro settings"
+            variant="ghost"
+            size="icon"
+            onClick={() => setSheet("settings")}
           >
-            Finalize
+            <Ellipsis />
           </Button>
-        ) : null}
-      </div>
-
-      <div className="retrospective-round-tabs">
-        {props.detail.rounds.map((round) => (
-          <Button
-            key={round.id}
-            onClick={() => void props.onEnterRound(props.detail.id, round.id)}
-            size="sm"
-            type="button"
-            variant={round.id === currentRound?.id ? "default" : "outline"}
-          >
-            {round.title}
+        </div>
+        <div className="retro-progress" aria-hidden="true">
+          {rounds.map((round, i) => (
+            <span key={round.id} data-filled={i <= index} />
+          ))}
+        </div>
+        <div className="retro-line">
+          <span className="retro-muted">
+            Round {index + 1} of {rounds.length}
+          </span>
+          <Button variant="ghost" onClick={() => setSheet("agenda")}>
+            All rounds <ChevronDown />
           </Button>
-        ))}
-      </div>
-
-      {currentRound ? (
+        </div>
+        <h1>{currentRound?.title}</h1>
+        {props.detail.period && <p className="retro-muted">{retroDates(props.detail.period)}</p>}
+        {currentRound?.prompt && <p className="retro-prompt">{currentRound.prompt}</p>}
+      </header>
+      {currentRound && needsReveal(currentRound) ? (
+        <Button disabled={busy} onClick={() => void enter(currentRound)}>
+          Reveal notes to household
+        </Button>
+      ) : currentRound ? (
         <RetrospectiveRoundBody
-          commitments={props.detail.commitments}
+          key={currentRound.id}
+          commitments={currentRound.kind === "commitment_review" ? previous : captured}
           detail={props.detail}
           notes={props.detail.notes.filter((note) => note.roundId === currentRound.id)}
           onCreateCommitment={props.onCreateCommitment}
@@ -6573,7 +6595,121 @@ function ActiveRetrospectivePanel(props: {
         />
       ) : null}
 
-    </SurfaceCard>
+      <footer className="retro-bar">
+        {index > 0 && (
+          <Button disabled={busy} variant="ghost" onClick={() => void enter(rounds[index - 1]!)}>
+            Back
+          </Button>
+        )}
+        <Button variant="outline" onClick={() => setSheet("tracker")}>
+          Tracker
+        </Button>
+        <Button
+          className="retro-next"
+          aria-label={next ? `Next · ${next.title}` : "Review"}
+          disabled={busy}
+          onClick={() => (next ? void enter(next) : setSheet("review"))}
+        >
+          <span>
+            {next ? (
+              <>
+                Next<span className="retro-next-title"> · {next.title}</span>
+              </>
+            ) : (
+              "Review"
+            )}
+          </span>
+        </Button>
+      </footer>
+      {sheet === "agenda" && (
+        <RetroSheet title="All rounds" onClose={() => setSheet(null)}>
+          {rounds.map((round, i) => (
+            <button
+              className="retro-agenda"
+              key={round.id}
+              disabled={busy}
+              aria-current={i === index ? "step" : undefined}
+              onClick={() => void enter(round)}
+            >
+              {i + 1}. {round.title}
+              {needsReveal(round) && <small>Opening reveals notes</small>}
+            </button>
+          ))}
+        </RetroSheet>
+      )}
+      {sheet === "tracker" && (
+        <RetroSheet title="Commitments" onClose={() => setSheet(null)}>
+          {props.tracker}
+        </RetroSheet>
+      )}
+      {sheet === "settings" && (
+        <RetroSheet title="Retro settings" onClose={() => setSheet(null)}>
+          {props.templates.length > 1 ? (
+            <FormSelect
+              disabled={props.detail.status === "finalized"}
+              label="Template"
+              onValueChange={handleTemplateChange}
+              options={props.templates.map((template) => ({
+                label: template.name,
+                value: template.id
+              }))}
+              value={props.detail.templateId}
+            />
+          ) : null}
+          {nextCommitmentPeriodStartOn ? (
+            <FormField label="Next period ends on">
+              <FormInput
+                aria-label="Next period ends on"
+                disabled={!canEditClosureOn}
+                min={nextCommitmentPeriodStartOn}
+                onChange={(event) => handleClosureOnChange(event.target.value)}
+                type="date"
+                value={closureOnDraft}
+              />
+            </FormField>
+          ) : null}
+        </RetroSheet>
+      )}
+      {sheet === "review" && (
+        <RetroSheet title="Review and finish" onClose={() => setSheet(null)}>
+          {rounds.some((round) => round.kind === "commitment_review") && (
+            <p>
+              {ratedCount} of {previous.length} commitments rated
+            </p>
+          )}
+          {rounds.some(needsReveal) && (
+            <p>
+              Some notes are still private. Open their rounds before finishing if you want to share
+              them.
+            </p>
+          )}
+          <h3>Next commitments</h3>
+          {!captured.length && <p>No new commitments.</p>}
+          {captured.map((item) => (
+            <p key={item.id}>
+              {item.title} · {item.assignee?.displayName ?? "Unassigned"}
+            </p>
+          ))}
+          <p>
+            Finishing archives this retro and starts the next period, ending{" "}
+            {formatIsoDate(props.detail.nextCommitmentPeriodClosureOn)}.
+          </p>
+          <Button
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                if ((await props.onFinalize(id)) !== null) window.scrollTo(0, 0);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Finish retro
+          </Button>
+        </RetroSheet>
+      )}
+    </>
   );
 }
 
@@ -6582,10 +6718,7 @@ function RetrospectiveRoundBody(props: {
   commitments: Commitment[];
   detail: RetrospectiveDetail;
   notes: RetrospectiveNote[];
-  onCreateCommitment: (
-    retrospectiveId: string,
-    draft: CommitmentDraft
-  ) => Promise<unknown>;
+  onCreateCommitment: (retrospectiveId: string, draft: CommitmentDraft) => Promise<unknown>;
   onCreateNote: (input: {
     body: string;
     commitmentPeriodId: string;
@@ -6602,20 +6735,11 @@ function RetrospectiveRoundBody(props: {
     roundId: string,
     rating: "met" | "mostly_met" | "partly_met" | "missed" | "skipped"
   ) => Promise<unknown>;
-  onUpdateCommitment: (
-    commitment: Commitment,
-    draft: CommitmentDraft
-  ) => Promise<unknown>;
+  onUpdateCommitment: (commitment: Commitment, draft: CommitmentDraft) => Promise<unknown>;
   round: RetrospectiveRound;
   users: UserRef[];
 }) {
   if (props.round.kind === "commitment_capture") {
-    const capturedCommitments = props.commitments.filter(
-      (commitment) =>
-        commitment.createdInRetrospectiveId === props.detail.id &&
-        commitment.status === "active"
-    );
-
     return (
       <div className="retrospective-capture-stack">
         <CommitmentCaptureForm
@@ -6625,7 +6749,7 @@ function RetrospectiveRoundBody(props: {
         />
         <EditableCommitmentList
           actor={props.actor}
-          commitments={capturedCommitments}
+          commitments={props.commitments}
           emptyMessage="No commitments captured yet."
           onArchiveCommitment={props.onArchiveCommitment}
           onUpdateCommitment={props.onUpdateCommitment}
@@ -6637,12 +6761,18 @@ function RetrospectiveRoundBody(props: {
 
   if (props.round.kind === "task_lookback") {
     return (
-      <div className="retrospective-list">
+      <div className="retrospective-list retro-lookback">
         {props.detail.taskLookback.length === 0 ? (
-          <EmptyStateCard message="No completed tasks landed in this period." />
-        ) : null}
+          <EmptyStateCard message="No tasks completed this period." />
+        ) : (
+          <strong>
+            {props.detail.taskLookback.length}{" "}
+            {props.detail.taskLookback.length === 1 ? "task" : "tasks"} completed
+          </strong>
+        )}
         {props.detail.taskLookback.map((task) => (
           <div className="retrospective-row" key={task.id}>
+            <Check className="size-4 shrink-0 text-[var(--accent-green)]" />
             <strong>{task.title}</strong>
             <span>{task.completedAt ? new Date(task.completedAt).toLocaleDateString() : ""}</span>
           </div>
@@ -6654,26 +6784,21 @@ function RetrospectiveRoundBody(props: {
   if (props.round.kind === "notes") {
     return (
       <div className="retrospective-note-grid">
-        <RetrospectiveNoteList
-          notes={props.notes}
-          onDeleteNote={props.onDeleteNote}
-        />
         {props.round.entryPhase === "retrospective" || props.round.entryPhase === "both" ? (
           <RetrospectiveNoteComposer
             commitmentPeriodId={props.detail.commitmentPeriodId}
-            entryPhase="retrospective"
+            rounds={[props.round]}
             onCreateNote={props.onCreateNote}
             retrospectiveId={props.detail.id}
-            round={props.round}
-            roundId={props.round.id}
           />
         ) : null}
+        <RetrospectiveNoteList notes={props.notes} onDeleteNote={props.onDeleteNote} />
       </div>
     );
   }
 
   return (
-    <div className="retrospective-list">
+    <div className="retrospective-list retro-ratings">
       {props.commitments.length === 0 ? (
         <EmptyStateCard message="No commitments are ready for review." />
       ) : null}
@@ -6690,48 +6815,51 @@ function RetrospectiveRoundBody(props: {
               <strong>{commitment.title}</strong>
               <span>
                 {commitment.assignee?.displayName ?? "Unassigned"} ·{" "}
-                {getCommitmentProgressLabel(commitment)}
+                {getCommitmentProgressLabel(commitment, props.detail.period)}
               </span>
             </span>
-            <div className="retrospective-rating-row">
-              {[
-                ["met", "Met"],
-                ["mostly_met", "Mostly"],
-                ["partly_met", "Partly"],
-                ["missed", "Missed"],
-                ["skipped", "Skip"]
-              ].map(([rating, label]) => {
-                const isSelected = currentReview?.rating === rating;
+            {canMutateCommitment ? (
+              <div className="retrospective-rating-row" role="group" aria-label={commitment.title}>
+                {[
+                  ["met", "Met"],
+                  ["mostly_met", "Mostly"],
+                  ["partly_met", "Partly"],
+                  ["missed", "Missed"],
+                  ["skipped", "Skip"]
+                ].map(([rating, label]) => {
+                  const isSelected = currentReview?.rating === rating;
 
-                return (
-                  <Button
-                    className={
-                      isSelected ? "bg-black text-white hover:bg-black/80" : undefined
-                    }
-                    disabled={!canMutateCommitment}
-                    key={rating}
-                    onClick={() =>
-                      void props.onReviewCommitment(
-                        commitment.id,
-                        props.detail.id,
-                        props.round.id,
-                        rating as
-                          | "met"
-                          | "mostly_met"
-                          | "partly_met"
-                          | "missed"
-                          | "skipped"
-                      )
-                    }
-                    size="sm"
-                    type="button"
-                    variant={isSelected ? "default" : "ghost"}
-                  >
-                    {label}
-                  </Button>
-                );
-              })}
-            </div>
+                  return (
+                    <Button
+                      className={isSelected ? "bg-black text-white hover:bg-black/80" : undefined}
+                      aria-pressed={isSelected}
+                      key={rating}
+                      onClick={() =>
+                        void props.onReviewCommitment(
+                          commitment.id,
+                          props.detail.id,
+                          props.round.id,
+                          rating as "met" | "mostly_met" | "partly_met" | "missed" | "skipped"
+                        )
+                      }
+                      size="sm"
+                      type="button"
+                      variant={isSelected ? "default" : "outline"}
+                    >
+                      {label}
+                    </Button>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="retro-muted">
+                {currentReview
+                  ? currentReview.rating.replaceAll("_", " ")
+                  : commitment.assignee
+                    ? `Waiting for ${commitment.assignee.displayName}’s rating`
+                    : "Unassigned"}
+              </p>
+            )}
           </div>
         );
       })}
@@ -6755,8 +6883,7 @@ function RetrospectiveNoteList(props: {
           className={cn(
             "retrospective-row retrospective-note-row",
             note.visibilityState === "private" && "retrospective-note-row-private",
-            note.visibilityState === "private_until_round" &&
-              "retrospective-note-row-private-until"
+            note.visibilityState === "private_until_round" && "retrospective-note-row-private-until"
           )}
           key={note.id}
         >
@@ -6770,7 +6897,7 @@ function RetrospectiveNoteList(props: {
               <Button
                 className="rounded-full"
                 onClick={() => {
-                  void props.onDeleteNote?.(note.id);
+                  if (window.confirm("Delete this note?")) void props.onDeleteNote?.(note.id);
                 }}
                 size="icon"
                 type="button"
@@ -6802,65 +6929,93 @@ function getRetrospectiveNoteVisibilityLabel(note: RetrospectiveNote) {
 
 function RetrospectiveNoteComposer(props: {
   commitmentPeriodId: string;
-  entryPhase: RetrospectiveNoteWritePhase;
-  onCreateNote: (input: {
-    body: string;
-    commitmentPeriodId: string;
-    entryPhase: RetrospectiveNoteWritePhase;
-    retrospectiveId?: string | null;
-    roundId?: string | null;
-    templateRoundId?: string | null;
-  }) => Promise<unknown>;
+  onCreateNote: React.ComponentProps<typeof RetrospectiveView>["onCreateNote"];
+  rounds: Array<RetrospectiveRound | RetrospectiveTemplateRound>;
   retrospectiveId?: string;
-  round: RetrospectiveRound | RetrospectiveTemplateRound;
-  roundId?: string;
+  secondary?: boolean;
+  onSaved?: () => void;
 }) {
-  const [body, setBody] = useState("");
-  const templateRoundId =
-    "sourceTemplateRoundId" in props.round
-      ? props.round.sourceTemplateRoundId
-      : props.round.id;
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [selected, setSelected] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const round = props.rounds.find((item) => item.id === selected) ?? props.rounds[0];
+  if (!round) return null;
+  const body = drafts[round.id] ?? "";
+  const inSession = !!props.retrospectiveId;
+  const audience = noteAudience(round, inSession);
 
   return (
-    <form
-      className="retrospective-composer"
-      onSubmit={(event) => {
-        event.preventDefault();
-
-        if (!body.trim()) {
-          return;
-        }
-
-        void props
-          .onCreateNote({
-            body,
-            commitmentPeriodId: props.commitmentPeriodId,
-            entryPhase: props.entryPhase,
-            retrospectiveId: props.retrospectiveId ?? null,
-            roundId: props.roundId ?? null,
-            templateRoundId
-          })
-          .then(() => setBody(""));
-      }}
-    >
-      <FormField label={props.round.title}>
-        <FormTextarea
-          onChange={(event) => setBody(event.target.value)}
-          placeholder={
-            props.round.privacy === "private_until_round"
-              ? "Private until this round opens"
-              : props.round.privacy === "private"
-                ? "Private to you"
-                : "Shared with the household"
-          }
-          value={body}
-        />
-      </FormField>
-      <Button size="sm" type="submit">
-        <Heart className="size-4" />
-        Add Note
+    <>
+      <Button variant={props.secondary ? "outline" : "default"} onClick={() => setOpen(true)}>
+        <Plus /> Add note
       </Button>
-    </form>
+      {open && (
+        <RetroSheet
+          title="Add note"
+          onClose={() => {
+            if (!saving) setOpen(false);
+          }}
+        >
+          <form
+            className="retrospective-composer"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              if (!body.trim() || saving) return;
+              setSaving(true);
+              try {
+                const result = await props.onCreateNote({
+                  body,
+                  commitmentPeriodId: props.commitmentPeriodId,
+                  entryPhase: inSession ? "retrospective" : "commitment_period",
+                  retrospectiveId: props.retrospectiveId ?? null,
+                  roundId: inSession ? round.id : null,
+                  templateRoundId: inSession ? null : round.id
+                });
+                if (result === null) return;
+                setDrafts((current) => ({ ...current, [round.id]: "" }));
+                setOpen(false);
+                props.onSaved?.();
+              } finally {
+                setSaving(false);
+              }
+            }}
+          >
+            {props.rounds.length > 1 ? (
+              <FormSelect
+                label="Prompt"
+                disabled={saving}
+                value={round.id}
+                onValueChange={setSelected}
+                options={props.rounds.map((item) => ({ label: item.title, value: item.id }))}
+              />
+            ) : (
+              <strong>{round.title}</strong>
+            )}
+            {!inSession && round.prompt && <p>{round.prompt}</p>}
+            <p id="note-audience" className="retro-audience">
+              {round.privacy === "private" ||
+              (round.privacy === "private_until_round" && !inSession) ? (
+                <LockKeyhole className="size-4 shrink-0" />
+              ) : null}
+              {audience}
+            </p>
+            <FormTextarea
+              aria-label="Note"
+              aria-describedby="note-audience"
+              rows={5}
+              disabled={saving}
+              value={body}
+              placeholder="What’s on your mind?"
+              onChange={(event) => setDrafts({ ...drafts, [round.id]: event.target.value })}
+            />
+            <Button type="submit" disabled={saving || !body.trim()}>
+              {saving ? "Saving…" : "Save note"}
+            </Button>
+          </form>
+        </RetroSheet>
+      )}
+    </>
   );
 }
 
@@ -7072,8 +7227,8 @@ function CommitmentCaptureForm(props: {
               }
             : draft;
 
-        void props.onSubmit(submitDraft).then(() => {
-          if (!props.initialDraft) {
+        void props.onSubmit(submitDraft).then((result) => {
+          if (result !== null && !props.initialDraft) {
             resetDraft();
           }
         });
@@ -7228,10 +7383,7 @@ function CommitmentTracker(props: {
   onAddCheckin: (commitmentId: string, checkinOn: string) => Promise<unknown>;
   onArchiveCommitment: (commitment: Commitment) => Promise<unknown>;
   onDeleteCheckin: (checkinId: string) => Promise<unknown>;
-  onUpdateCommitment: (
-    commitment: Commitment,
-    draft: CommitmentDraft
-  ) => Promise<unknown>;
+  onUpdateCommitment: (commitment: Commitment, draft: CommitmentDraft) => Promise<unknown>;
   onUpdateChecklist: (
     commitment: Commitment,
     checklistItems: Array<{ body: string; isCompleted?: boolean }>
@@ -7239,11 +7391,10 @@ function CommitmentTracker(props: {
   period: CommitmentPeriod | null;
   users: UserRef[];
 }) {
-  const groups = groupCommitmentsByAssignee(props.commitments);
+  const groups = groupCommitmentsByAssignee(props.commitments, props.actor?.id);
 
   return (
-    <SurfaceCard className="retrospective-card">
-      <p className="eyebrow">Commitments</p>
+    <div className="retro-tracker">
       {props.commitments.length === 0 ? (
         <EmptyStateCard message="No active commitments yet." />
       ) : (
@@ -7251,11 +7402,7 @@ function CommitmentTracker(props: {
           {groups.map((group) => (
             <div className="commitment-assignee-group" key={group.key}>
               <div className="commitment-assignee-heading">
-                <strong>{group.label}</strong>
-                <span>
-                  {group.commitments.length} commitment
-                  {group.commitments.length === 1 ? "" : "s"}
-                </span>
+                <strong>{group.key === props.actor?.id ? "Yours" : group.label}</strong>
               </div>
               <div className="retrospective-list">
                 {group.commitments.map((commitment) => (
@@ -7277,15 +7424,12 @@ function CommitmentTracker(props: {
           ))}
         </div>
       )}
-    </SurfaceCard>
+    </div>
   );
 }
 
-function groupCommitmentsByAssignee(commitments: Commitment[]) {
-  const groups = new Map<
-    string,
-    { commitments: Commitment[]; key: string; label: string }
-  >();
+function groupCommitmentsByAssignee(commitments: Commitment[], actorId?: string) {
+  const groups = new Map<string, { commitments: Commitment[]; key: string; label: string }>();
 
   for (const commitment of commitments) {
     const key = commitment.assigneeUserId ?? "unassigned";
@@ -7296,8 +7440,10 @@ function groupCommitmentsByAssignee(commitments: Commitment[]) {
     groups.set(key, group);
   }
 
-  return [...groups.values()].sort((left, right) =>
-    left.label.localeCompare(right.label)
+  return [...groups.values()].sort(
+    (left, right) =>
+      Number(right.key === actorId) - Number(left.key === actorId) ||
+      left.label.localeCompare(right.label)
   );
 }
 
@@ -7307,10 +7453,7 @@ function CommitmentTrackerRow(props: {
   onAddCheckin: (commitmentId: string, checkinOn: string) => Promise<unknown>;
   onArchiveCommitment: (commitment: Commitment) => Promise<unknown>;
   onDeleteCheckin: (checkinId: string) => Promise<unknown>;
-  onUpdateCommitment: (
-    commitment: Commitment,
-    draft: CommitmentDraft
-  ) => Promise<unknown>;
+  onUpdateCommitment: (commitment: Commitment, draft: CommitmentDraft) => Promise<unknown>;
   onUpdateChecklist: (
     commitment: Commitment,
     checklistItems: Array<{ body: string; isCompleted?: boolean }>
@@ -7320,7 +7463,7 @@ function CommitmentTrackerRow(props: {
 }) {
   const [checklistComposerValue, setChecklistComposerValue] = useState("");
   const [isEditing, setIsEditing] = useState(false);
-  const [isCountDetailOpen, setIsCountDetailOpen] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
   const [selectedIntervalStartOn, setSelectedIntervalStartOn] = useState<string | null>(null);
   const sortedCheckins = props.commitment.checkins
     .slice()
@@ -7336,32 +7479,22 @@ function CommitmentTrackerRow(props: {
     ? getCommitmentIntervalBuckets(props.commitment, props.period)
     : null;
   const selectedBucket =
-    intervalProgress?.buckets.find(
-      (bucket) => bucket.startOn === selectedIntervalStartOn
-    ) ??
+    intervalProgress?.buckets.find((bucket) => bucket.startOn === selectedIntervalStartOn) ??
     intervalProgress?.currentBucket ??
     null;
+  const latestCurrentIntervalCheckin = selectedBucket?.checkins
+    .slice()
+    .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+    .at(-1);
   const targetCount = selectedBucket?.targetCount ?? intervalProgress?.targetCount ?? 1;
-  const currentFilledCount = Math.min(
-    targetCount,
-    selectedBucket?.amount ?? 0
-  );
-  const latestCurrentIntervalCheckin =
-    selectedBucket?.checkins
-      .slice()
-      .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
-      .at(-1) ?? null;
   const todayIso = isoDateFromUtc(new Date());
   const selectedIsCurrent = selectedBucket?.isCurrent ?? true;
   const canMutate =
     props.commitment.status === "active" &&
     props.commitment.assigneeUserId !== null &&
     props.commitment.assigneeUserId === props.actor?.id;
-  const isBinaryFinished =
-    props.commitment.trackingKind === "binary" && latestCheckin !== null;
-  const updateChecklist = (
-    items: Array<{ body: string; isCompleted?: boolean }>
-  ) => {
+  const isBinaryFinished = latestCheckin !== null;
+  const updateChecklist = (items: Array<{ body: string; isCompleted?: boolean }>) => {
     void props.onUpdateChecklist(
       props.commitment,
       items
@@ -7407,262 +7540,285 @@ function CommitmentTrackerRow(props: {
   }
 
   return (
-    <div className="retrospective-row commitment-tracker-row">
-      <span>
-        <strong>{props.commitment.title}</strong>
-        <span>
-          {canMutate ? "Yours" : (props.commitment.assignee?.displayName ?? "Unassigned")} ·{" "}
-          {getCommitmentProgressLabel(props.commitment)}
-        </span>
-      </span>
-      <div className="retrospective-row-actions">
-        <Button
-          disabled={!canMutate}
-          onClick={() => setIsEditing(true)}
-          size="icon"
-          type="button"
-          variant="outline"
-        >
-          <Pencil className="size-4" />
-          <span className="sr-only">Edit commitment</span>
-        </Button>
-        <Button
-          disabled={!canMutate}
+    <div className="retro-item">
+      <div className="retro-line">
+        <button
+          className="retro-summary"
+          aria-expanded={isExpanded}
           onClick={() => {
-            if (window.confirm("Delete this commitment?")) {
-              void props.onArchiveCommitment(props.commitment);
-            }
+            setIsExpanded(!isExpanded);
+            setSelectedIntervalStartOn(null);
           }}
-          size="icon"
-          type="button"
-          variant="outline"
         >
-          <Trash2 className="size-4" />
-          <span className="sr-only">Delete commitment</span>
-        </Button>
-      </div>
-      {isCountGrid ? (
-        <div className="commitment-grid-wrap">
-          <button
-            className="commitment-current-grid-button"
-            onClick={() => setIsCountDetailOpen((current) => !current)}
-            type="button"
-          >
-            <span
-              className="commitment-check-grid"
-              style={{
-                gridTemplateColumns: `repeat(${Math.min(targetCount, 7)}, minmax(0, 1fr))`
-              }}
-            >
-              {Array.from({ length: targetCount }, (_, index) => (
-                <span
-                  aria-label={index < currentFilledCount ? "Completed slot" : "Open slot"}
-                  className={cn(
-                    "commitment-check-cell",
-                    index < currentFilledCount && "commitment-check-cell-filled"
-                  )}
-                  key={index}
-                  role="img"
-                />
-              ))}
-            </span>
-            <span className="commitment-period-summary">
-              {selectedBucket?.amount ?? 0} / {targetCount}{" "}
-              {selectedIsCurrent ? "this" : "selected"}{" "}
-              {formatCommitmentIntervalLabel(props.commitment.trackingInterval)}
-              {" · "}
-              {intervalProgress?.periodTotal ?? 0} / {intervalProgress?.periodTarget ?? targetCount} this period
-              {selectedBucket ? ` · ${selectedBucket.label}` : ""}
-              {targetCount < (intervalProgress?.targetCount ?? targetCount) ? " · partial interval target" : ""}
-            </span>
-            {isCountDetailOpen ? (
-              <SquareChevronUp className="size-4" />
+          <strong>{props.commitment.title}</strong>
+          <span className="retro-muted">
+            {intervalProgress ? (
+              <>
+                {intervalProgress.currentBucket.targetCount <= 7 && (
+                  <span className="retro-slots" aria-hidden="true">
+                    {Array.from({ length: intervalProgress.currentBucket.targetCount }, (_, i) => (
+                      <i key={i} data-filled={i < intervalProgress.currentBucket.amount} />
+                    ))}
+                  </span>
+                )}
+                {intervalProgress.currentBucket.amount} of{" "}
+                {intervalProgress.currentBucket.targetCount} this{" "}
+                {formatCommitmentIntervalLabel(props.commitment.trackingInterval)}
+              </>
             ) : (
-              <SquareChevronDown className="size-4" />
+              getCommitmentProgressLabel(props.commitment)
             )}
-          </button>
-          {isCountDetailOpen && intervalProgress ? (
-            <div
-              className="commitment-heatmap"
-              aria-label="Commitment period progress"
-              style={{
-                gridTemplateColumns: `repeat(${getCommitmentHeatmapColumnCount(
-                  props.commitment.trackingInterval
-                )}, minmax(0, 1fr))`
-              }}
-            >
-              {intervalProgress.buckets.map((bucket) => {
-                const ratio = bucket.amount / bucket.targetCount;
-
-                const isSelected = selectedBucket?.startOn === bucket.startOn;
-                const isFuture = bucket.startOn > todayIso;
-
-                return (
-                  <button
-                    className={cn(
-                      "commitment-heatmap-cell",
-                      bucket.isCurrent && "commitment-heatmap-cell-current",
-                      isSelected && "commitment-heatmap-cell-selected",
-                      isFuture && "commitment-heatmap-cell-disabled",
-                      ratio > 0 && ratio < 1 && "commitment-heatmap-cell-partial",
-                      ratio >= 1 && "commitment-heatmap-cell-complete",
-                      ratio > 1 && "commitment-heatmap-cell-over"
-                    )}
-                    disabled={isFuture}
-                    key={bucket.startOn}
-                    onClick={() => setSelectedIntervalStartOn(bucket.startOn)}
-                    title={`${bucket.label}: ${bucket.amount} / ${bucket.targetCount}`}
-                    type="button"
-                  >
-                    <span className="sr-only">
-                      {isFuture ? "Future interval, " : ""}
-                      {bucket.isCurrent ? "Current interval, " : ""}
-                      {isSelected ? "Selected interval, " : ""}
-                      {bucket.label}: {bucket.amount} / {bucket.targetCount}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-          <div className="commitment-stepper">
-            <Button
-              disabled={!canMutate || !selectedBucket || selectedBucket.startOn > todayIso}
-              onClick={() =>
-                selectedBucket &&
-                void props.onAddCheckin(props.commitment.id, selectedBucket.isCurrent ? todayIso : selectedBucket.startOn)
-              }
-              size="icon"
-              type="button"
-              variant="outline"
-            >
-              <Plus className="size-4" />
-              <span className="sr-only">Add progress</span>
-            </Button>
-            <Button
-              disabled={!canMutate || !latestCurrentIntervalCheckin}
-              onClick={() =>
-                latestCurrentIntervalCheckin &&
-                void props.onDeleteCheckin(latestCurrentIntervalCheckin.id)
-              }
-              size="icon"
-              type="button"
-              variant="outline"
-            >
-              <span aria-hidden="true">-</span>
-              <span className="sr-only">Remove progress</span>
-            </Button>
-          </div>
-        </div>
-      ) : isChecklist ? (
-        <div className="commitment-checklist-track">
-          {props.commitment.checklistItems.length === 0 ? (
-            <span className="muted-text">No checklist items yet.</span>
-          ) : null}
-          {props.commitment.checklistItems.map((item) => (
-            <div className="commitment-checklist-item" key={item.id}>
-              <Checkbox
-                checked={item.isCompleted}
-                disabled={!canMutate}
-                onCheckedChange={(checked) =>
-                  updateChecklist(
-                    props.commitment.checklistItems.map((entry) => ({
-                      body: entry.body,
-                      isCompleted:
-                        entry.id === item.id ? checked === true : entry.isCompleted
-                    }))
-                  )
-                }
-              />
-              <FormTextarea
-                aria-label="Commitment checklist item"
-                rows={2}
-                defaultValue={item.body}
-                disabled={!canMutate}
-                onBlur={(event) => {
-                  const body = event.target.value.trim();
-
-                  if (body && body !== item.body) {
-                    updateChecklist(
-                      props.commitment.checklistItems.map((entry) => ({
-                        body: entry.id === item.id ? body : entry.body,
-                        isCompleted: entry.isCompleted
-                      }))
-                    );
-                  }
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-                    event.preventDefault();
-                    event.currentTarget.blur();
-                  }
-                }}
-              />
+          </span>
+          <ChevronDown className="size-4" />
+        </button>
+        {canMutate && isCountGrid && !isExpanded && intervalProgress && (
+          <Button
+            size="icon"
+            variant="outline"
+            aria-label={`Add progress to ${props.commitment.title}`}
+            disabled={intervalProgress.currentBucket.startOn > todayIso}
+            onClick={() =>
+              void props.onAddCheckin(
+                props.commitment.id,
+                intervalProgress.currentBucket.isCurrent
+                  ? todayIso
+                  : intervalProgress.currentBucket.startOn
+              )
+            }
+          >
+            <Plus />
+          </Button>
+        )}
+        {canMutate && !isCountGrid && !isChecklist && (
+          <Button
+            size="icon"
+            variant={isBinaryFinished ? "default" : "outline"}
+            aria-pressed={isBinaryFinished}
+            aria-label={`Finish ${props.commitment.title}`}
+            onClick={() =>
+              latestCheckin
+                ? void props.onDeleteCheckin(latestCheckin.id)
+                : void props.onAddCheckin(props.commitment.id, todayIso)
+            }
+          >
+            {isBinaryFinished ? <Check /> : <span className="retro-empty-check" />}
+          </Button>
+        )}
+      </div>
+      {isExpanded && (
+        <div className="retro-details">
+          {props.commitment.description && <p>{props.commitment.description}</p>}
+          {canMutate && (
+            <div className="retrospective-row-actions">
               <Button
-                disabled={!canMutate}
-                onClick={() =>
-                  updateChecklist(
-                    props.commitment.checklistItems
-                      .filter((entry) => entry.id !== item.id)
-                      .map((entry) => ({
-                        body: entry.body,
-                        isCompleted: entry.isCompleted
-                      }))
-                  )
-                }
-                size="icon"
-                type="button"
-                variant="ghost"
-              >
-                <Trash2 className="size-4" />
-                <span className="sr-only">Remove checklist item</span>
-              </Button>
-            </div>
-          ))}
-          {canMutate ? (
-            <div className="commitment-checklist-add-row">
-              <FormInput
-                onChange={(event) => setChecklistComposerValue(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    addChecklistItem();
-                  }
-                }}
-                placeholder="Add checklist item"
-                value={checklistComposerValue}
-              />
-              <Button
-                disabled={!checklistComposerValue.trim()}
-                onClick={addChecklistItem}
+                onClick={() => setIsEditing(true)}
                 size="icon"
                 type="button"
                 variant="outline"
               >
-                <Plus className="size-4" />
-                <span className="sr-only">Add checklist item</span>
+                <Pencil className="size-4" />
+                <span className="sr-only">Edit commitment</span>
               </Button>
+              <Button
+                disabled={!canMutate}
+                onClick={() => {
+                  if (window.confirm("Delete this commitment?")) {
+                    void props.onArchiveCommitment(props.commitment);
+                  }
+                }}
+                size="icon"
+                type="button"
+                variant="outline"
+              >
+                <Trash2 className="size-4" />
+                <span className="sr-only">Delete commitment</span>
+              </Button>
+            </div>
+          )}
+          {isCountGrid ? (
+            <div className="commitment-grid-wrap">
+              <span className="commitment-period-summary">
+                {selectedBucket?.amount ?? 0} / {targetCount}{" "}
+                {selectedIsCurrent ? "this" : "selected"}{" "}
+                {formatCommitmentIntervalLabel(props.commitment.trackingInterval)}
+                {" · "}
+                {intervalProgress?.periodTotal ?? 0} /{" "}
+                {intervalProgress?.periodTarget ?? targetCount} this period
+                {selectedBucket ? ` · ${selectedBucket.label}` : ""}
+                {targetCount < (intervalProgress?.targetCount ?? targetCount)
+                  ? " · partial interval target"
+                  : ""}
+              </span>
+              {intervalProgress ? (
+                <div
+                  className="commitment-heatmap"
+                  aria-label="Commitment period progress"
+                  style={{
+                    gridTemplateColumns: `repeat(${getCommitmentHeatmapColumnCount(
+                      props.commitment.trackingInterval
+                    )}, minmax(0, 1fr))`
+                  }}
+                >
+                  {intervalProgress.buckets.map((bucket) => {
+                    const ratio = bucket.amount / bucket.targetCount;
+
+                    const isSelected = selectedBucket?.startOn === bucket.startOn;
+                    const isFuture = bucket.startOn > todayIso;
+
+                    return (
+                      <button
+                        className={cn(
+                          "commitment-heatmap-cell",
+                          bucket.isCurrent && "commitment-heatmap-cell-current",
+                          isSelected && "commitment-heatmap-cell-selected",
+                          isFuture && "commitment-heatmap-cell-disabled",
+                          ratio > 0 && ratio < 1 && "commitment-heatmap-cell-partial",
+                          ratio >= 1 && "commitment-heatmap-cell-complete",
+                          ratio > 1 && "commitment-heatmap-cell-over"
+                        )}
+                        disabled={isFuture}
+                        key={bucket.startOn}
+                        onClick={() => setSelectedIntervalStartOn(bucket.startOn)}
+                        title={`${bucket.label}: ${bucket.amount} / ${bucket.targetCount}`}
+                        type="button"
+                      >
+                        <span className="sr-only">
+                          {isFuture ? "Future interval, " : ""}
+                          {bucket.isCurrent ? "Current interval, " : ""}
+                          {isSelected ? "Selected interval, " : ""}
+                          {bucket.label}: {bucket.amount} / {bucket.targetCount}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+              {canMutate && (
+                <div className="commitment-stepper">
+                  <Button
+                    disabled={!selectedBucket || selectedBucket.startOn > todayIso}
+                    onClick={() =>
+                      selectedBucket &&
+                      void props.onAddCheckin(
+                        props.commitment.id,
+                        selectedBucket.isCurrent ? todayIso : selectedBucket.startOn
+                      )
+                    }
+                    size="icon"
+                    type="button"
+                    variant="outline"
+                  >
+                    <Plus className="size-4" />
+                    <span className="sr-only">Add progress</span>
+                  </Button>
+                  <Button
+                    disabled={!latestCurrentIntervalCheckin}
+                    onClick={() =>
+                      latestCurrentIntervalCheckin &&
+                      void props.onDeleteCheckin(latestCurrentIntervalCheckin.id)
+                    }
+                    size="icon"
+                    type="button"
+                    variant="outline"
+                  >
+                    <span aria-hidden="true">-</span>
+                    <span className="sr-only">Remove progress</span>
+                  </Button>
+                </div>
+              )}
+            </div>
+          ) : isChecklist ? (
+            <div className="commitment-checklist-track">
+              {props.commitment.checklistItems.length === 0 ? (
+                <span className="muted-text">No checklist items yet.</span>
+              ) : null}
+              {props.commitment.checklistItems.map((item) => (
+                <div className="commitment-checklist-item" key={item.id}>
+                  <Checkbox
+                    checked={item.isCompleted}
+                    disabled={!canMutate}
+                    onCheckedChange={(checked) =>
+                      updateChecklist(
+                        props.commitment.checklistItems.map((entry) => ({
+                          body: entry.body,
+                          isCompleted: entry.id === item.id ? checked === true : entry.isCompleted
+                        }))
+                      )
+                    }
+                  />
+                  <FormTextarea
+                    aria-label="Commitment checklist item"
+                    rows={2}
+                    defaultValue={item.body}
+                    disabled={!canMutate}
+                    onBlur={(event) => {
+                      const body = event.target.value.trim();
+
+                      if (body && body !== item.body) {
+                        updateChecklist(
+                          props.commitment.checklistItems.map((entry) => ({
+                            body: entry.id === item.id ? body : entry.body,
+                            isCompleted: entry.isCompleted
+                          }))
+                        );
+                      }
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+                        event.preventDefault();
+                        event.currentTarget.blur();
+                      }
+                    }}
+                  />
+                  <Button
+                    disabled={!canMutate}
+                    onClick={() =>
+                      updateChecklist(
+                        props.commitment.checklistItems
+                          .filter((entry) => entry.id !== item.id)
+                          .map((entry) => ({
+                            body: entry.body,
+                            isCompleted: entry.isCompleted
+                          }))
+                      )
+                    }
+                    size="icon"
+                    type="button"
+                    variant="ghost"
+                  >
+                    <Trash2 className="size-4" />
+                    <span className="sr-only">Remove checklist item</span>
+                  </Button>
+                </div>
+              ))}
+              {canMutate ? (
+                <div className="commitment-checklist-add-row">
+                  <FormInput
+                    onChange={(event) => setChecklistComposerValue(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        addChecklistItem();
+                      }
+                    }}
+                    placeholder="Add checklist item"
+                    value={checklistComposerValue}
+                  />
+                  <Button
+                    disabled={!checklistComposerValue.trim()}
+                    onClick={addChecklistItem}
+                    size="icon"
+                    type="button"
+                    variant="outline"
+                  >
+                    <Plus className="size-4" />
+                    <span className="sr-only">Add checklist item</span>
+                  </Button>
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>
-      ) : (
-        <Button
-          disabled={!canMutate}
-          className={
-            isBinaryFinished ? undefined : "bg-black text-white hover:bg-black/80"
-          }
-          onClick={() =>
-            isBinaryFinished && latestCheckin
-              ? void props.onDeleteCheckin(latestCheckin.id)
-              : void props.onAddCheckin(props.commitment.id, todayIso)
-          }
-          size="sm"
-          type="button"
-          variant={isBinaryFinished ? "outline" : "default"}
-        >
-          <Check className="size-4" />
-          {isBinaryFinished ? "Unmark" : "Finish"}
-        </Button>
       )}
     </div>
   );
